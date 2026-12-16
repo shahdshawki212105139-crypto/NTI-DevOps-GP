@@ -1,0 +1,92 @@
+---
+- name: Install NGINX on Debian
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: true
+  when: ansible_os_family == "Debian"
+
+- name: Install NGINX on RedHat
+  ansible.builtin.dnf:
+    name: nginx
+    state: present
+  when: ansible_os_family == "RedHat"
+
+- name: Create TLS directory
+  ansible.builtin.file:
+    path: "{{ nginx_tls_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Generate TLS private key if missing
+  community.crypto.openssl_privatekey:
+    path: "{{ nginx_tls_dir }}/server.key"
+    type: RSA
+    size: 2048
+    mode: "0600"
+
+- name: Generate certificate signing request with SAN
+  community.crypto.openssl_csr:
+    path: "{{ nginx_tls_dir }}/server.csr"
+    privatekey_path: "{{ nginx_tls_dir }}/server.key"
+    subject:
+      commonName: "{{ nginx_server_name }}"
+    subject_alt_name: "{{ nginx_tls_sans }}"
+
+- name: Generate self-signed TLS certificate
+  community.crypto.x509_certificate:
+    path: "{{ nginx_tls_dir }}/server.crt"
+    csr_path: "{{ nginx_tls_dir }}/server.csr"
+    privatekey_path: "{{ nginx_tls_dir }}/server.key"
+    provider: selfsigned
+    selfsigned_not_after: +{{ nginx_tls_days }}d
+    selfsigned_digest: sha256
+    mode: "0644"
+
+- name: Validate and deploy NGINX configuration safely
+  block:
+    - name: Render NGINX configuration candidate
+      ansible.builtin.template:
+        src: app.conf.j2
+        dest: /etc/nginx/conf.d/nti-app-candidate.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Validate NGINX configuration including candidate
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Promote validated NGINX configuration
+      ansible.builtin.copy:
+        src: /etc/nginx/conf.d/nti-app-candidate.conf
+        dest: /etc/nginx/conf.d/nti-app.conf
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload NGINX
+
+  rescue:
+    - name: Remove invalid NGINX candidate
+      ansible.builtin.file:
+        path: /etc/nginx/conf.d/nti-app-candidate.conf
+        state: absent
+
+    - name: Stop deployment after validation failure
+      ansible.builtin.fail:
+        msg: NGINX candidate failed validation; active configuration was not replaced.
+
+  always:
+    - name: Remove NGINX candidate
+      ansible.builtin.file:
+        path: /etc/nginx/conf.d/nti-app-candidate.conf
+        state: absent
+
+- name: Enable and start NGINX
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true

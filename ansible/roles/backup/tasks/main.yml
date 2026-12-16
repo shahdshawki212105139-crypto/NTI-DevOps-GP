@@ -1,0 +1,47 @@
+---
+- name: Validate backup configuration
+  ansible.builtin.assert:
+    that:
+      - backup_secret_id | length > 0
+      - backup_s3_bucket | length > 0
+    fail_msg: Configure backup_secret_id and backup_s3_bucket.
+
+- name: Install backup dependencies on Debian
+  ansible.builtin.apt:
+    name:
+      - postgresql-client
+      - awscli
+      - jq
+    state: present
+    update_cache: true
+  when: ansible_os_family == "Debian"
+
+- name: Install backup dependencies on Amazon Linux 2023
+  ansible.builtin.dnf:
+    name:
+      - postgresql15
+      - awscli-2
+      - jq
+    state: present
+  when:
+    - ansible_os_family == "RedHat"
+    - ansible_distribution == "Amazon"
+
+- name: Install PostgreSQL backup script
+  ansible.builtin.template:
+    src: postgres-backup.sh.j2
+    dest: "{{ backup_script_path }}"
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Schedule daily PostgreSQL backup
+  ansible.builtin.cron:
+    name: NTI PostgreSQL off-host backup
+    user: root
+    minute: "{{ backup_schedule.split()[0] }}"
+    hour: "{{ backup_schedule.split()[1] }}"
+    day: "{{ backup_schedule.split()[2] }}"
+    month: "{{ backup_schedule.split()[3] }}"
+    weekday: "{{ backup_schedule.split()[4] }}"
+    job: "{{ backup_script_path }} >> /var/log/nti-db-backup.log 2>&1"

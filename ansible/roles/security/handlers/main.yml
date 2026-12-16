@@ -1,0 +1,5 @@
+---
+- name: Restart SSH
+  ansible.builtin.service:
+    name: "{{ security_ssh_service_name }}"
+    state: restarted

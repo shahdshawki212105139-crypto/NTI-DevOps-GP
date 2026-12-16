@@ -1,0 +1,17 @@
+---
+- name: Configure application servers
+  hosts: webservers
+  become: true
+  roles:
+    - common
+    - docker
+    - app
+    - nginx
+    - security
+    - firewall
+
+- name: Configure database backup
+  hosts: webservers
+  become: true
+  roles:
+    - backup

@@ -1,0 +1,116 @@
+---
+- name: Validate required application settings
+  ansible.builtin.assert:
+    that:
+      - app_image | length > 0
+      - app_ecr_registry | length > 0
+      - app_secret_id | length > 0
+    fail_msg: Configure app_image, app_ecr_registry and app_secret_id.
+
+- name: Verify AWS CLI is installed
+  ansible.builtin.command:
+    argv:
+      - aws
+      - --version
+  changed_when: false
+
+- name: Create application directory
+  ansible.builtin.file:
+    path: /opt/nti-app
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Retrieve database secret from AWS Secrets Manager
+  ansible.builtin.command:
+    argv:
+      - aws
+      - secretsmanager
+      - get-secret-value
+      - --secret-id
+      - "{{ app_secret_id }}"
+      - --region
+      - "{{ app_aws_region }}"
+      - --query
+      - SecretString
+      - --output
+      - text
+  register: app_secret_result
+  changed_when: false
+  no_log: true
+
+- name: Parse database secret
+  ansible.builtin.set_fact:
+    app_db_secret: "{{ app_secret_result.stdout | from_json }}"
+  no_log: true
+
+- name: Validate database secret fields
+  ansible.builtin.assert:
+    that:
+      - app_db_secret.host is defined
+      - app_db_secret.username is defined
+      - app_db_secret.password is defined
+      - app_db_secret.port is defined
+      - (app_db_secret.dbname is defined) or (app_db_secret.database is defined)
+    fail_msg: The database secret is missing required connection fields.
+  no_log: true
+
+- name: Build application environment
+  ansible.builtin.set_fact:
+    app_environment:
+      DB_HOST: "{{ app_db_secret.host }}"
+      DB_PORT: "{{ app_db_secret.port | string }}"
+      DB_USER: "{{ app_db_secret.username }}"
+      DB_PASSWORD: "{{ app_db_secret.password }}"
+      DB_NAME: "{{ app_db_secret.dbname | default(app_db_secret.database) }}"
+  no_log: true
+
+- name: Authenticate Docker to Amazon ECR
+  ansible.builtin.shell: |
+    set -o pipefail
+    aws ecr get-login-password --region "{{ app_aws_region }}" |
+      docker login --username AWS --password-stdin "{{ app_ecr_registry }}"
+  args:
+    executable: /bin/bash
+  changed_when: false
+  no_log: true
+
+- name: Create application environment file
+  ansible.builtin.template:
+    src: app.env.j2
+    dest: "{{ app_env_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart application
+
+- name: Pull application image
+  community.docker.docker_image:
+    name: "{{ app_image }}:{{ app_image_tag }}"
+    source: pull
+
+- name: Run application container
+  community.docker.docker_container:
+    name: "{{ app_name }}"
+    image: "{{ app_image }}:{{ app_image_tag }}"
+    state: started
+    restart_policy: "{{ app_restart_policy }}"
+    published_ports:
+      - 127.0.0.1:{{ app_port }}:{{ app_container_port }}
+    env_file: "{{ app_env_file }}"
+    log_driver: json-file
+    log_options:
+      max-size: "{{ app_log_max_size }}"
+      max-file: "{{ app_log_max_file }}"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:{{ app_container_port }}/healthz')
+      interval: "{{ app_healthcheck_interval }}"
+      timeout: "{{ app_healthcheck_timeout }}"
+      retries: "{{ app_healthcheck_retries }}"
+      start_period: "{{ app_healthcheck_start_period }}"

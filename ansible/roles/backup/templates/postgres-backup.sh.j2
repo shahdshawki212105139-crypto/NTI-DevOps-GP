@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+SECRET_JSON="$(aws secretsmanager get-secret-value \
+  --secret-id '{{ backup_secret_id }}' \
+  --query SecretString \
+  --output text)"
+
+export PGHOST="$(jq -r '.host' <<< "$SECRET_JSON")"
+export PGPORT="$(jq -r '.port // 5432' <<< "$SECRET_JSON")"
+export PGUSER="$(jq -r '.username' <<< "$SECRET_JSON")"
+export PGPASSWORD="$(jq -r '.password' <<< "$SECRET_JSON")"
+export PGDATABASE="$(jq -r '.dbname // .database' <<< "$SECRET_JSON")"
+
+BACKUP_FILE="/tmp/nti-postgres-$(date -u +%Y%m%dT%H%M%SZ).dump"
+
+cleanup() {
+  rm -f "$BACKUP_FILE"
+  unset PGPASSWORD SECRET_JSON
+}
+trap cleanup EXIT
+
+pg_dump --format=custom --no-owner --no-acl \
+  --file="$BACKUP_FILE"
+
+aws s3 cp "$BACKUP_FILE" \
+  "s3://{{ backup_s3_bucket }}/{{ backup_s3_prefix }}/$(basename "$BACKUP_FILE")" \
+  --sse AES256
+
+unset PGPASSWORD SECRET_JSON

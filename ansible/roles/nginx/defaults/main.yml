@@ -1,0 +1,11 @@
+---
+nginx_http_port: 80
+nginx_https_port: 443
+nginx_backend_host: 127.0.0.1
+nginx_backend_port: 3000
+nginx_server_name: _
+nginx_tls_dir: /etc/nginx/ssl
+nginx_tls_days: 365
+
+nginx_tls_sans:
+  - DNS:localhost

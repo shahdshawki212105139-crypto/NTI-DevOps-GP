@@ -1,0 +1,57 @@
+---
+- name: Update Debian package cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_os_family == "Debian"
+
+- name: Upgrade Debian packages
+  ansible.builtin.apt:
+    upgrade: dist
+  when: ansible_os_family == "Debian"
+
+- name: Update Amazon Linux packages
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+    update_cache: true
+  # Updating all installed packages is intentional for system patching.
+  tags:
+    - skip_ansible_lint
+  when:
+    - ansible_os_family == "RedHat"
+    - ansible_distribution == "Amazon"
+
+- name: Install common Debian packages
+  ansible.builtin.apt:
+    name: "{{ common_debian_packages }}"
+    state: present
+  when: ansible_os_family == "Debian"
+
+- name: Install common Amazon Linux packages
+  ansible.builtin.dnf:
+    name: "{{ common_redhat_packages }}"
+    state: present
+  when:
+    - ansible_os_family == "RedHat"
+    - ansible_distribution == "Amazon"
+
+- name: Configure system timezone
+  community.general.timezone:
+    name: "{{ common_timezone }}"
+
+- name: Enable and start chrony on Debian
+  ansible.builtin.service:
+    name: chrony
+    state: started
+    enabled: true
+  when: ansible_os_family == "Debian"
+
+- name: Enable and start chronyd on Amazon Linux
+  ansible.builtin.service:
+    name: chronyd
+    state: started
+    enabled: true
+  when:
+    - ansible_os_family == "RedHat"
+    - ansible_distribution == "Amazon"
