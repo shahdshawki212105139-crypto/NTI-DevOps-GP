@@ -12,10 +12,10 @@ app_secret_id: ""
 app_env_file: /opt/nti-app/.env
 app_restart_policy: unless-stopped
 
-app_log_max_size: 10m
+app_log_max_size: "10m"
 app_log_max_file: "3"
 
-app_healthcheck_interval: 30s
-app_healthcheck_timeout: 5s
+app_healthcheck_interval: "30s"
+app_healthcheck_timeout: "5s"
 app_healthcheck_retries: 3
-app_healthcheck_start_period: 20s
+app_healthcheck_start_period: "20s"

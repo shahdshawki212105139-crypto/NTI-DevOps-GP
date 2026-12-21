@@ -48,22 +48,24 @@
 - name: Validate database secret fields
   ansible.builtin.assert:
     that:
-      - app_db_secret.host is defined
-      - app_db_secret.username is defined
-      - app_db_secret.password is defined
-      - app_db_secret.port is defined
-      - (app_db_secret.dbname is defined) or (app_db_secret.database is defined)
-    fail_msg: The database secret is missing required connection fields.
+      - app_db_secret.host | default('', true) | string | length > 0
+      - app_db_secret.username | default('', true) | string | length > 0
+      - app_db_secret.password | default('', true) | string | length > 0
+      - app_db_secret.port | default(5432, true) | string | regex_search('^[0-9]+$') is not none
+      - (app_db_secret.port | default(5432, true) | int) >= 1
+      - (app_db_secret.port | default(5432, true) | int) <= 65535
+      - app_db_secret.dbname | default(app_db_secret.database | default('', true), true) | string | length > 0
+    fail_msg: "The database secret is missing valid connection fields."
   no_log: true
 
 - name: Build application environment
   ansible.builtin.set_fact:
     app_environment:
       DB_HOST: "{{ app_db_secret.host }}"
-      DB_PORT: "{{ app_db_secret.port | string }}"
+      DB_PORT: "{{ app_db_secret.port | default(5432, true) | string }}"
       DB_USER: "{{ app_db_secret.username }}"
       DB_PASSWORD: "{{ app_db_secret.password }}"
-      DB_NAME: "{{ app_db_secret.dbname | default(app_db_secret.database) }}"
+      DB_NAME: "{{ app_db_secret.dbname | default(app_db_secret.database | default('', true), true) }}"
   no_log: true
 
 - name: Authenticate Docker to Amazon ECR
@@ -98,7 +100,7 @@
     state: started
     restart_policy: "{{ app_restart_policy }}"
     published_ports:
-      - 127.0.0.1:{{ app_port }}:{{ app_container_port }}
+      - "127.0.0.1:{{ app_port }}:{{ app_container_port }}"
     env_file: "{{ app_env_file }}"
     log_driver: json-file
     log_options:
@@ -109,7 +111,7 @@
         - CMD
         - python
         - -c
-        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:{{ app_container_port }}/healthz')
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:{{ app_container_port }}/healthz')"
       interval: "{{ app_healthcheck_interval }}"
       timeout: "{{ app_healthcheck_timeout }}"
       retries: "{{ app_healthcheck_retries }}"

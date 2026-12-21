@@ -1,19 +1,44 @@
+
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
 
+REGION="{{ backup_aws_region }}"
+SECRET_ID="{{ backup_secret_id }}"
+BUCKET="{{ backup_s3_bucket }}"
+PREFIX="{{ backup_s3_prefix }}"
+
 SECRET_JSON="$(aws secretsmanager get-secret-value \
-  --secret-id '{{ backup_secret_id }}' \
+  --secret-id "$SECRET_ID" \
+  --region "$REGION" \
   --query SecretString \
   --output text)"
+
+for key in host username password; do
+  jq -e --arg key "$key" '.[$key] != null and .[$key] != ""' \
+    <<< "$SECRET_JSON" >/dev/null || {
+      echo "Missing database secret field: $key" >&2
+      exit 1
+    }
+done
 
 export PGHOST="$(jq -r '.host' <<< "$SECRET_JSON")"
 export PGPORT="$(jq -r '.port // 5432' <<< "$SECRET_JSON")"
 export PGUSER="$(jq -r '.username' <<< "$SECRET_JSON")"
 export PGPASSWORD="$(jq -r '.password' <<< "$SECRET_JSON")"
-export PGDATABASE="$(jq -r '.dbname // .database' <<< "$SECRET_JSON")"
+export PGDATABASE="$(jq -r '.dbname // .database // empty' <<< "$SECRET_JSON")"
 
-BACKUP_FILE="/tmp/nti-postgres-$(date -u +%Y%m%dT%H%M%SZ).dump"
+if [[ -z "$PGDATABASE" ]]; then
+  echo "Missing database name in secret" >&2
+  exit 1
+fi
+
+if ! [[ "$PGPORT" =~ ^[0-9]+$ ]] || (( PGPORT < 1 || PGPORT > 65535 )); then
+  echo "Invalid database port" >&2
+  exit 1
+fi
+
+BACKUP_FILE="$(mktemp /tmp/nti-postgres-XXXXXXXX.dump)"
 
 cleanup() {
   rm -f "$BACKUP_FILE"
@@ -21,11 +46,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-pg_dump --format=custom --no-owner --no-acl \
-  --file="$BACKUP_FILE"
+pg_dump --format=custom --no-owner --no-acl --file="$BACKUP_FILE"
+
+test -s "$BACKUP_FILE" || {
+  echo "Backup file is empty" >&2
+  exit 1
+}
 
 aws s3 cp "$BACKUP_FILE" \
-  "s3://{{ backup_s3_bucket }}/{{ backup_s3_prefix }}/$(basename "$BACKUP_FILE")" \
+  "s3://$BUCKET/$PREFIX/$(basename "$BACKUP_FILE")" \
+  --region "$REGION" \
   --sse AES256
 
 unset PGPASSWORD SECRET_JSON
+

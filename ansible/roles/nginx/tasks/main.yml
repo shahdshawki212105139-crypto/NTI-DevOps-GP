@@ -20,14 +20,14 @@
     group: root
     mode: "0700"
 
-- name: Generate TLS private key if missing
+- name: Generate TLS private key
   community.crypto.openssl_privatekey:
     path: "{{ nginx_tls_dir }}/server.key"
     type: RSA
     size: 2048
     mode: "0600"
 
-- name: Generate certificate signing request with SAN
+- name: Generate certificate signing request
   community.crypto.openssl_csr:
     path: "{{ nginx_tls_dir }}/server.csr"
     privatekey_path: "{{ nginx_tls_dir }}/server.key"
@@ -41,52 +41,68 @@
     csr_path: "{{ nginx_tls_dir }}/server.csr"
     privatekey_path: "{{ nginx_tls_dir }}/server.key"
     provider: selfsigned
-    selfsigned_not_after: +{{ nginx_tls_days }}d
+    selfsigned_not_after: "+{{ nginx_tls_days }}d"
     selfsigned_digest: sha256
     mode: "0644"
 
-- name: Validate and deploy NGINX configuration safely
-  block:
-    - name: Render NGINX configuration candidate
-      ansible.builtin.template:
-        src: app.conf.j2
-        dest: /etc/nginx/conf.d/nti-app-candidate.conf
-        owner: root
-        group: root
-        mode: "0644"
+- name: Render NGINX configuration candidate outside conf.d
+  ansible.builtin.template:
+    src: app.conf.j2
+    dest: /etc/nginx/nti-app-candidate.conf
+    owner: root
+    group: root
+    mode: "0644"
 
-    - name: Validate NGINX configuration including candidate
-      ansible.builtin.command: nginx -t
-      changed_when: false
+- name: Create temporary NGINX validation configuration
+  ansible.builtin.copy:
+    dest: /etc/nginx/nti-validation.conf
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      include /etc/nginx/modules-enabled/*.conf;
+      events {}
+      http {
+          include /etc/nginx/mime.types;
+          include /etc/nginx/nti-app-candidate.conf;
+      }
 
-    - name: Promote validated NGINX configuration
-      ansible.builtin.copy:
-        src: /etc/nginx/conf.d/nti-app-candidate.conf
-        dest: /etc/nginx/conf.d/nti-app.conf
-        remote_src: true
-        owner: root
-        group: root
-        mode: "0644"
-      notify: Reload NGINX
+- name: Validate NGINX candidate configuration
+  ansible.builtin.command:
+    argv:
+      - nginx
+      - -t
+      - -c
+      - /etc/nginx/nti-validation.conf
+  changed_when: false
 
-  rescue:
-    - name: Remove invalid NGINX candidate
-      ansible.builtin.file:
-        path: /etc/nginx/conf.d/nti-app-candidate.conf
-        state: absent
+- name: Deploy validated NGINX configuration
+  ansible.builtin.copy:
+    src: /etc/nginx/nti-app-candidate.conf
+    dest: /etc/nginx/conf.d/nti-app.conf
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload NGINX
 
-    - name: Stop deployment after validation failure
-      ansible.builtin.fail:
-        msg: NGINX candidate failed validation; active configuration was not replaced.
-
-  always:
-    - name: Remove NGINX candidate
-      ansible.builtin.file:
-        path: /etc/nginx/conf.d/nti-app-candidate.conf
-        state: absent
+- name: Validate complete NGINX configuration
+  ansible.builtin.command:
+    argv:
+      - nginx
+      - -t
+  changed_when: false
 
 - name: Enable and start NGINX
   ansible.builtin.service:
     name: nginx
     state: started
     enabled: true
+
+- name: Remove temporary NGINX validation files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/nginx/nti-app-candidate.conf
+    - /etc/nginx/nti-validation.conf

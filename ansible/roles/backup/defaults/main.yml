@@ -2,6 +2,7 @@
 backup_secret_id: ""
 backup_s3_bucket: ""
 backup_s3_prefix: postgres
+backup_aws_region: eu-north-1
 backup_schedule: "0 2 * * *"
 backup_retention_days: 14
 backup_script_path: /usr/local/bin/nti-db-backup.sh
