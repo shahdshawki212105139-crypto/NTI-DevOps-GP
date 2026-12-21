@@ -11,3 +11,5 @@ nginx_tls_sans:
 nginx_real_ip_header: X-Forwarded-For
 nginx_real_ip_recursive: "on"
 nginx_trusted_proxy_cidrs: []
+nginx_rate_limit_zone: app_limit
+nginx_rate_limit_requests_per_second: 10

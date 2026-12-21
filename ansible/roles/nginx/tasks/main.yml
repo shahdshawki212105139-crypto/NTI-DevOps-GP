@@ -26,6 +26,7 @@
     type: RSA
     size: 2048
     mode: "0600"
+  notify: Reload NGINX
 
 - name: Generate certificate signing request
   community.crypto.openssl_csr:
@@ -44,6 +45,7 @@
     selfsigned_not_after: "+{{ nginx_tls_days }}d"
     selfsigned_digest: sha256
     mode: "0644"
+  notify: Reload NGINX
 
 - name: Render NGINX configuration candidate outside conf.d
   ansible.builtin.template:
