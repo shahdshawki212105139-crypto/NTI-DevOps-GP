@@ -1,0 +1,28 @@
+---
+ansible_user: ec2-user
+ansible_become: true
+
+app_name: nti-app
+app_port: 3000
+app_container_port: 3000
+app_image: 238620264895.dkr.ecr.eu-north-1.amazonaws.com/nti-app
+app_image_tag: latest
+app_ecr_registry: 238620264895.dkr.ecr.eu-north-1.amazonaws.com
+app_aws_region: eu-north-1
+app_secret_id: nti-app-db-connection
+
+app_env_file: /opt/nti-app/.env
+app_restart_policy: unless-stopped
+
+nginx_http_port: 80
+nginx_https_port: 443
+common_timezone: Africa/Cairo
+docker_log_max_size: "10m"
+docker_log_max_file: "3"
+
+backup_secret_id: nti-app-db-connection
+backup_s3_bucket: nti-devops-gp-238620264895-eu-north-1
+backup_s3_prefix: postgres
+backup_aws_region: eu-north-1
+backup_schedule: "0 2 * * *"
+backup_retention_days: 14

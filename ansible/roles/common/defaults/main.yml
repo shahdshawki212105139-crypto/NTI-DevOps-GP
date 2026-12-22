@@ -2,7 +2,7 @@
 common_timezone: Africa/Cairo
 
 common_debian_packages:
-  - curl
+  - curl-minimal
   - ca-certificates
   - python3
   - git
@@ -10,7 +10,7 @@ common_debian_packages:
   - awscli
 
 common_redhat_packages:
-  - curl
+  - curl-minimal
   - ca-certificates
   - python3
   - git

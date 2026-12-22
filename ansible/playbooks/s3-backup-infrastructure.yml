@@ -1,0 +1,33 @@
+---
+- name: Provision PostgreSQL backup S3 infrastructure
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../inventory/production/group_vars/all.yml
+
+  tasks:
+    - name: Create private S3 backup bucket
+      amazon.aws.s3_bucket:
+        name: "{{ backup_s3_bucket }}"
+        region: "{{ backup_aws_region }}"
+        state: present
+        acl: private
+        public_access:
+          block_public_acls: true
+          ignore_public_acls: true
+          block_public_policy: true
+          restrict_public_buckets: true
+        encryption: AES256
+        versioning: false
+        tags:
+          Project: NTI-DevOps-GP
+          Purpose: PostgreSQL-Backups
+
+    - name: Configure S3 backup retention lifecycle
+      community.aws.s3_lifecycle:
+        name: "{{ backup_s3_bucket }}"
+        prefix: "{{ backup_s3_prefix }}/"
+        expiration_days: "{{ backup_retention_days | int }}"
+        status: enabled
+        state: present
