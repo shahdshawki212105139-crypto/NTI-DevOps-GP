@@ -100,11 +100,3 @@
     name: nginx
     state: started
     enabled: true
-
-- name: Remove temporary NGINX validation files
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop:
-    - /etc/nginx/nti-app-candidate.conf
-    - /etc/nginx/nti-validation.conf
